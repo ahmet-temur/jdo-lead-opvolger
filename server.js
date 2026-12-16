@@ -8,7 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 
 const {
   SUPABASE_URL, SUPABASE_SERVICE_KEY, GEMINI_API_KEY,
-  GEMINI_MODEL = "gemini-2.5-flash", STAFF_PASSWORD, SESSION_SECRET = crypto.randomBytes(32).toString("hex"),
+  GEMINI_MODEL = "gemini-3.5-flash-lite", STAFF_PASSWORD, SESSION_SECRET = crypto.randomBytes(32).toString("hex"),
   PORT = 3000
 } = process.env;
 
