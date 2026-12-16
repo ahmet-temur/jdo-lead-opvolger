@@ -56,9 +56,9 @@ main{max-width:1240px;margin:auto;padding:20px max(4vw,16px) 48px}
 </style>
 <section id="v-login" hidden>
   <h2>Inloggen medewerker</h2>
-  <p class="mute">Deze tool bevat persoonsgegevens van leads. Alleen medewerkers van JDO hebben toegang.</p>
+  <p class="mute">Deze tool bevat persoonsgegevens van leads. Alleen medewerkers van JDO hebben toegang. Docent? Klik op Inloggen als docent: de app bevat alleen verzonnen voorbeelddata.</p>
   <form id="lf"><label for="pw">Wachtwoord</label><input id="pw" type="password" autocomplete="current-password">
-  <p><button id="lbtn">Inloggen</button></p><p class="small err" id="lmsg" role="status"></p></form>
+  <p style="display:flex;flex-wrap:wrap;gap:8px"><button id="lbtn">Inloggen</button><button class="ghost" id="demo" type="button">Inloggen als docent (demo)</button></p><p class="small err" id="lmsg" role="status"></p></form>
 </section>
 
 

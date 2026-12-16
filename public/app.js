@@ -43,6 +43,10 @@ $("#lf").addEventListener("submit", async e => {
   catch(err){ $("#lmsg").textContent = err.message; }
   finally { $("#lbtn").disabled = false; }
 });
+$("#demo").addEventListener("click", async () => {
+  try { const r = await api("demo", {}); token = r.token; sessionStorage.setItem("jdo_token", token); route(); load(); }
+  catch(err){ $("#lmsg").textContent = err.message; }
+});
 $("#logout").addEventListener("click", () => { token=""; sessionStorage.removeItem("jdo_token"); leads=[]; route(); });
 
 /* data */

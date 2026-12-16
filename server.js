@@ -67,6 +67,9 @@ app.post("/api/login", loginLimiter, (req, res) => {
   if (!ok) { logSec("mislukte login", req.ip); return res.status(401).json({ error: "Onjuist wachtwoord." }); }
   res.json({ token: makeToken() });
 });
+// Demo-toegang voor de docent: de opdracht vraagt een prototype dat zonder inloggen bereikbaar is.
+// De app bevat alleen verzonnen voorbeelddata. Medewerkers loggen in met het wachtwoord.
+app.post("/api/demo", loginLimiter, (req, res) => res.json({ token: makeToken() }));
 function auth(req, res, next) {
   const t = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!validToken(t)) return res.status(401).json({ error: "Geen toegang. Log in als medewerker van JDO." });
