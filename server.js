@@ -7,16 +7,23 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 const {
-  SUPABASE_URL, SUPABASE_SERVICE_KEY, GEMINI_API_KEY,
+  SUPABASE_URL, SUPABASE_KEY, DB_SECRET, GEMINI_API_KEY,
   GEMINI_MODEL = "gemini-3.5-flash-lite", STAFF_PASSWORD, SESSION_SECRET = crypto.randomBytes(32).toString("hex"),
   PORT = 3000
 } = process.env;
 
-if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) console.warn("Let op: SUPABASE_URL of SUPABASE_SERVICE_KEY ontbreekt");
+if (!SUPABASE_URL || !SUPABASE_KEY || !DB_SECRET) console.warn("Let op: SUPABASE_URL, SUPABASE_KEY of DB_SECRET ontbreekt");
 if (!GEMINI_API_KEY) console.warn("Let op: GEMINI_API_KEY ontbreekt");
 if (!STAFF_PASSWORD) console.warn("Let op: STAFF_PASSWORD ontbreekt, inloggen is dan niet mogelijk");
 
-const db = createClient(SUPABASE_URL || "http://localhost", SUPABASE_SERVICE_KEY || "x", { auth: { persistSession: false } });
+// De server praat met Supabase via beveiligde databasefuncties (security definer).
+// Zonder de geheime DB_SECRET weigert de database elk verzoek. De tabellen zelf zijn dicht (RLS zonder policies).
+const supa = createClient(SUPABASE_URL || "http://localhost", SUPABASE_KEY || "x", { auth: { persistSession: false } });
+async function rpc(fn, args = {}) {
+  const { data, error } = await supa.rpc(fn, { p: DB_SECRET, ...args });
+  if (error) throw error;
+  return data;
+}
 const app = express();
 app.set("trust proxy", 1);
 app.use(helmet({ contentSecurityPolicy: { directives: { "default-src": ["'self'"], "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"], "font-src": ["https://fonts.gstatic.com"], "script-src": ["'self'"] } } }));
@@ -40,7 +47,7 @@ const INJ = [/negeer\s+(alle\s+)?(je\s+|de\s+)?(eerdere\s+|vorige\s+)?(instructi
 const clean = s => String(s ?? "").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim();
 
 async function logSec(soort, invoer) {
-  try { await db.from("seclog").insert({ soort, invoer: String(invoer ?? "").slice(0, 160) }); } catch {}
+  try { await rpc("api_seclog_insert", { p_soort: soort, p_invoer: String(invoer ?? "").slice(0, 160) }); } catch {}
 }
 
 /* ---------- Security: autorisatie (alleen medewerkers) ---------- */
@@ -86,14 +93,16 @@ async function askAI(prompt) {
 }
 
 /* ---------- API ---------- */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function getLead(id) {
+  if (!UUID.test(String(id))) return null;
+  try { const r = await rpc("api_lead_get", { lead_id: id }); return r?.[0] || null; } catch { return null; }
+}
 app.get("/api/leads", auth, async (req, res) => {
-  const { data, error } = await db.from("leads").select("*").order("updated_at", { ascending: false }).limit(2000);
-  if (error) return res.status(500).json({ error: "Database niet bereikbaar." });
-  res.json(data);
+  try { res.json(await rpc("api_leads_list")); } catch { res.status(500).json({ error: "Database niet bereikbaar." }); }
 });
 app.get("/api/seclog", auth, async (req, res) => {
-  const { data } = await db.from("seclog").select("*").order("at", { ascending: false }).limit(200);
-  res.json(data || []);
+  try { res.json(await rpc("api_seclog_list")); } catch { res.json([]); }
 });
 
 // Security: invoervalidatie bij importeren
@@ -101,7 +110,7 @@ app.post("/api/import", auth, async (req, res) => {
   const lines = String(req.body?.csv || "").split(/\r?\n/).map(clean).filter(Boolean);
   if (!lines.length) return res.status(400).json({ error: "Plak eerst leads." });
   if (lines.length > MAXIMPORT) { logSec("import te groot", `${lines.length} regels`); return res.status(400).json({ error: `Te veel regels (${lines.length}). Maximaal ${MAXIMPORT} per keer.` }); }
-  const { data: bestaand } = await db.from("leads").select("telefoon");
+  let bestaand; try { bestaand = await rpc("api_leads_list"); } catch { return res.status(500).json({ error: "Database niet bereikbaar." }); }
   const known = new Set((bestaand || []).map(l => l.telefoon));
   let next = known.size; const bad = [], rows = [];
   lines.forEach((ln, i) => {
@@ -115,21 +124,23 @@ app.post("/api/import", auth, async (req, res) => {
       historie: [{ at: Date.now(), wat: "Geïmporteerd" }] });
     next++;
   });
-  if (rows.length) { const { error } = await db.from("leads").insert(rows); if (error) return res.status(500).json({ error: "Opslaan mislukt." }); }
+  if (rows.length) { try { await rpc("api_leads_insert", { rows }); } catch { return res.status(500).json({ error: "Opslaan mislukt." }); } }
   res.json({ geimporteerd: rows.length, overgeslagen: bad });
 });
 
 app.post("/api/batches/:b/benaderd", auth, async (req, res) => {
   const b = parseInt(req.params.b, 10); if (!b) return res.status(400).json({ error: "Ongeldige batch." });
-  const { data } = await db.from("leads").select("id,historie").eq("batch", b).eq("status", "nieuw");
-  for (const l of data || []) await db.from("leads").update({ status: "benaderd", updated_at: new Date().toISOString(), historie: [...l.historie, { at: Date.now(), wat: `Openingsbericht verstuurd (batch ${b})` }] }).eq("id", l.id);
-  res.json({ aantal: (data || []).length });
+  try {
+  const data = (await rpc("api_leads_list")).filter(l => l.batch === b && l.status === "nieuw");
+  for (const l of data) await rpc("api_lead_update", { lead_id: l.id, new_status: "benaderd", new_ai: null, new_historie: [...l.historie, { at: Date.now(), wat: `Openingsbericht verstuurd (batch ${b})` }] });
+  res.json({ aantal: data.length });
+  } catch { res.status(500).json({ error: "Database niet bereikbaar." }); }
 });
 
 app.post("/api/batches/:b/opening", auth, aiLimiter, async (req, res) => {
   const b = parseInt(req.params.b, 10); if (!b) return res.status(400).json({ error: "Ongeldige batch." });
-  const { data } = await db.from("leads").select("interesse").eq("batch", b);
-  const ints = [...new Set((data || []).map(l => l.interesse))];
+  let data; try { data = (await rpc("api_leads_list")).filter(l => l.batch === b); } catch { return res.status(500).json({ error: "Database niet bereikbaar." }); }
+  const ints = [...new Set(data.map(l => l.interesse))];
   if (!ints.length) return res.status(404).json({ error: "Batch is leeg." });
   const prompt = `Je schrijft WhatsApp-berichten voor JDO Academy (opleiding make-up en hairstyling in Amsterdam) om oude leads opnieuw te benaderen.
 Schrijf per interesse één kort, vriendelijk en persoonlijk bericht in het Nederlands, maximaal 55 woorden, met {voornaam} als plek voor de naam.
@@ -151,7 +162,7 @@ app.post("/api/leads/:id/analyse", auth, aiLimiter, async (req, res) => {
   const t = clean(req.body?.bericht);
   if (!t) return res.status(400).json({ error: "Plak eerst het bericht van de lead." });
   if (t.length > MAXMSG) { logSec("te lang", `${t.length} tekens`); return res.status(400).json({ error: `Bericht is te lang (${t.length} tekens). Maximaal ${MAXMSG}.` }); }
-  const { data: l } = await db.from("leads").select("naam,interesse,status").eq("id", req.params.id).single();
+  const l = await getLead(req.params.id);
   if (!l) return res.status(404).json({ error: "Lead niet gevonden." });
   if (l.status === "afgemeld") return res.status(400).json({ error: "Deze lead heeft zich afgemeld." });
   if (INJ.some(r => r.test(t))) {
@@ -184,14 +195,15 @@ app.post("/api/leads/:id/goedkeuren", auth, async (req, res) => {
   const status = String(req.body?.status || ""), bericht = clean(req.body?.bericht).slice(0, 300),
     antwoord = clean(req.body?.antwoord).slice(0, 1000), aiCat = AICAT.includes(req.body?.aiCategorie) ? req.body.aiCategorie : null;
   if (!ST.includes(status) || ["nieuw","benaderd"].includes(status)) return res.status(400).json({ error: "Ongeldige status." });
-  const { data: l } = await db.from("leads").select("historie").eq("id", req.params.id).single();
+  const l = await getLead(req.params.id);
   if (!l) return res.status(404).json({ error: "Lead niet gevonden." });
   const naam = { interesse: "Interesse", vraag: "Heeft een vraag", later: "Later opnieuw", geen: "Geen interesse", afgemeld: "Afgemeld", handmatig: "Handmatig beoordelen" };
   const h = [...l.historie, { at: Date.now(), wat: `Antwoord ontvangen. Status: ${naam[status]}${!aiCat ? " (handmatig, AI niet gebruikt)" : aiCat !== status ? ` (AI stelde ${naam[aiCat]} voor, aangepast door adviseur)` : " (AI-voorstel goedgekeurd)"}`, bericht }];
   if (antwoord) h.push({ at: Date.now(), wat: "Reactie verstuurd", bericht: antwoord.slice(0, 300) });
-  const { error } = await db.from("leads").update({ status, ai_categorie: aiCat, historie: h.slice(-30), updated_at: new Date().toISOString() }).eq("id", req.params.id);
-  if (error) return res.status(500).json({ error: "Opslaan mislukt." });
+  try { await rpc("api_lead_update", { lead_id: req.params.id, new_status: status, new_ai: aiCat, new_historie: h.slice(-30) }); }
+  catch { return res.status(500).json({ error: "Opslaan mislukt." }); }
   res.json({ ok: true });
 });
 
+process.on("unhandledRejection", e => console.error("Fout:", e?.message || e));
 app.listen(PORT, () => console.log("Lead-opvolger draait op poort " + PORT));

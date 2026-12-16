@@ -19,6 +19,14 @@ create table if not exists seclog (
   at timestamptz not null default now()
 );
 -- Row Level Security aan en geen policies: niemand kan de tabellen lezen of schrijven
--- met de publieke sleutel. Alleen de server (service role) kan erbij.
+-- met de publieke sleutel. Alleen de server kan erbij, via beveiligde functies met een geheime code.
 alter table leads enable row level security;
 alter table seclog enable row level security;
+
+-- Toegang voor de server: beveiligde functies die een geheime code (DB_SECRET) controleren.
+-- De code staat in de tabel app_config (key = 'server_secret'); zet die zelf met een insert.
+create table if not exists app_config (key text primary key, value text not null);
+alter table app_config enable row level security;
+revoke all on app_config from anon, authenticated;
+-- Functies: api_check, api_leads_list, api_leads_insert, api_lead_get, api_lead_update,
+-- api_seclog_insert, api_seclog_list (zie migratie server_api_functions in Supabase).
