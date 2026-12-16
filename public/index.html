@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JDO Lead-opvolger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--panel:light-dark(#f3f3f3,#1a1a1a);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5b5b5b,#a8a8a8);--line:light-dark(#d9d9d9,#333);--acc:#e4002b;--ok:light-dark(#1d6b38,#6cc58c);--warn:light-dark(#8a5a00,#e3b05a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-stretch:118%;font-weight:800;line-height:1.08;margin:0}
+button,input,textarea,select{font:inherit;font-size:16px}
+button{min-height:44px;border:0;border-radius:6px;padding:10px 16px;background:var(--acc);color:#fff;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);font-weight:500}
+button:disabled{opacity:.5;cursor:wait}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:44px}
+textarea{resize:vertical}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.mute{color:var(--mute)}.small{font-size:14px}.err{color:var(--acc)}.ok{color:var(--ok)}
+[hidden]{display:none!important}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{border-top:8px solid var(--ink);max-width:1240px;margin:auto;padding:20px max(4vw,16px) 0;display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between;align-items:end}
+header h1{font-size:clamp(30px,4.5vw,48px)}
+header p{margin:6px 0 0}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav a{padding:10px 16px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;font-weight:500}
+nav a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{max-width:1240px;margin:auto;padding:20px max(4vw,16px) 48px}
+</style>
+<header>
+  <div>
+    <h1>Lead-opvolger</h1>
+    <p class="mute">Prototype voor JDO Academy · oude leads per 150 benaderen, antwoorden laten indelen door AI, de adviseur beslist</p>
+  </div>
+  <nav aria-label="Weergave">
+    <a href="#overzicht" id="n-overzicht">Overzicht</a>
+    <a href="#import" id="n-import">Leads importeren</a>
+    <a href="#log" id="n-log">Beveiligingslog</a>
+    <button class="ghost" id="logout" type="button" hidden>Uitloggen</button>
+  </nav>
+</header>
+<main>
+<p class="err" id="gmsg" role="status"></p>
+<style>
+#v-login{max-width:420px;margin:40px 0}
+#v-login h2{font-size:28px;margin-bottom:8px}
+#v-login label{display:block;margin:14px 0 6px;font-weight:500}
+</style>
+<section id="v-login" hidden>
+  <h2>Inloggen medewerker</h2>
+  <p class="mute">Deze tool bevat persoonsgegevens van leads. Alleen medewerkers van JDO hebben toegang.</p>
+  <form id="lf"><label for="pw">Wachtwoord</label><input id="pw" type="password" autocomplete="current-password">
+  <p><button id="lbtn">Inloggen</button></p><p class="small err" id="lmsg" role="status"></p></form>
+</section>
+
+
+<style>
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:4px solid var(--ink);margin-bottom:20px}
+.stats div{padding:12px 12px 12px 0}
+.stats b{display:block;font-stretch:118%;font-weight:800;font-size:clamp(28px,3.6vw,46px);line-height:1}
+.stats span{color:var(--mute);font-size:14px}
+.desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,11em) minmax(0,8em);gap:8px;margin-bottom:10px}
+.list{display:flex;flex-direction:column;border-top:2px solid var(--ink);max-height:620px;overflow-y:auto}
+.lead{all:unset;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 8px;border-bottom:1px solid var(--line)}
+.lead[aria-selected=true]{background:var(--panel);box-shadow:inset 4px 0 0 var(--acc)}
+.lead:focus-visible{outline:3px solid var(--acc)}
+.lead span{font-size:14px;color:var(--mute)}
+.tag{display:inline-block;font-size:13px;padding:1px 9px;border-radius:999px;border:1px solid currentColor;white-space:nowrap;align-self:start}
+.s-nieuw{color:var(--mute)}.s-benaderd{color:var(--ink)}.s-interesse{color:var(--ok)}.s-vraag{color:var(--warn)}.s-later{color:var(--warn)}.s-geen,.s-afgemeld{color:var(--acc)}.s-handmatig{color:var(--acc)}
+.panel{background:var(--panel);border-radius:10px;padding:clamp(16px,2.5vw,26px)}
+.panel h2{font-size:26px}
+.panel h3{font-size:18px;margin:18px 0 6px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 14px;margin:10px 0 0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+.ai{border-left:3px solid var(--acc);padding:4px 0 4px 14px;margin:10px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.batches{margin-top:26px}
+.batches h2{font-size:22px;border-top:2px solid var(--ink);padding-top:10px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:8px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.bar{display:flex;height:12px;min-width:120px}
+.bar i{display:block;height:100%}
+.hist{font-size:14px;border-bottom:1px solid var(--line);padding:6px 0}
+pre.msg{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;font:inherit;font-size:15px;margin:8px 0}
+@media(max-width:860px){.desk{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.tools{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="v-overzicht">
+  <div class="stats" id="stats"></div>
+  <div class="desk">
+    <div>
+      <div class="tools">
+        <input id="zoek" placeholder="Zoek op naam" aria-label="Zoek op naam">
+        <select id="fstatus" aria-label="Filter op status"><option value="">Alle statussen</option></select>
+        <select id="fbatch" aria-label="Filter op batch"><option value="">Alle batches</option></select>
+      </div>
+      <div class="list" id="list" role="listbox" aria-label="Leads"></div>
+    </div>
+    <article class="panel" id="detail"><p class="mute">Kies links een lead. Plak daarna het WhatsApp-antwoord van die lead en laat AI het indelen.</p></article>
+  </div>
+  <div class="batches">
+    <h2>Batches van 150</h2>
+    <p class="small mute">Benader één batch tegelijk. AI schrijft het openingsbericht; jij verstuurt het zelf via WhatsApp Business.</p>
+    <div class="scroll"><table><thead><tr><th>Batch</th><th>Leads</th><th>Status</th><th></th></tr></thead><tbody id="btab"></tbody></table></div>
+    <div id="opening"></div>
+  </div>
+</section>
+
+<style>
+.imp{max-width:820px}
+.imp h2{font-size:28px;margin-bottom:6px}
+.imp textarea{min-height:220px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+</style>
+<section id="v-import" class="imp" hidden>
+  <h2>Leads importeren</h2>
+  <p class="mute">Plak een export uit MailBlue of Excel: één lead per regel, velden gescheiden door een puntkomma: <b>naam;telefoon;interesse;laatste contact</b>. Maximaal 1.000 regels per keer. Leads worden automatisch verdeeld in batches van 150.</p>
+  <textarea id="csv" aria-label="Leads om te importeren" placeholder="Sanne de Vries;+31612345678;Make-up;2025-03"></textarea>
+  <div class="row"><button id="doimp">Importeer</button><button class="ghost" id="sample" type="button">Vul voorbeelddata in</button></div>
+  <p class="small" id="imsg" role="status"></p>
+  <p class="small mute">Voorbeelddata is verzonnen, alleen om het prototype te testen.</p>
+</section>
+
+<section id="v-log" hidden>
+  <h2 style="font-size:28px">Beveiligingslog</h2>
+  <p class="mute">Invoer die is geweigerd of niet naar de AI is gestuurd: ongeldige importregels, te lange berichten, mogelijke prompt-injectie en te veel AI-aanvragen per minuut.</p>
+  <div class="scroll"><table><thead><tr><th>Wanneer</th><th>Soort</th><th>Invoer (ingekort)</th></tr></thead><tbody id="ltab"></tbody></table></div>
+</section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>

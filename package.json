@@ -1,0 +1,15 @@
+{
+  "name": "jdo-lead-opvolger",
+  "version": "1.0.0",
+  "description": "Prototype Exploring AI: oude leads van JDO Academy opvolgen met AI",
+  "main": "server.js",
+  "type": "module",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^8.0.0"
+  }
+}
