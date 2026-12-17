@@ -88,7 +88,7 @@ async function callGemini(model, prompt) {
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: "application/json" } }),
     signal: AbortSignal.timeout(25000)
   });
-  if (!r.ok) throw new Error(`AI-fout ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error(`AI-fout ${r.status}: ${(await r.text()).replace(/\s+/g, " ").slice(0, 300)}`);
   const j = await r.json();
   const txt = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
   const m = txt.match(/\{[\s\S]*\}/);
