@@ -81,18 +81,30 @@ const aiLimiter = rateLimit({ windowMs: 60e3, limit: 10, standardHeaders: true, 
   handler: (req, res) => { logSec("rate limit AI", "meer dan 10 AI-aanvragen per minuut"); res.status(429).json({ error: "Te veel AI-aanvragen. Wacht een minuut." }); } });
 
 /* ---------- AI via API-call (Google Gemini) ---------- */
-async function askAI(prompt) {
-  if (!GEMINI_API_KEY) throw new Error("AI-sleutel ontbreekt op de server");
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+async function callGemini(model, prompt) {
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: "application/json" } }),
-    signal: AbortSignal.timeout(20000)
+    signal: AbortSignal.timeout(25000)
   });
-  if (!r.ok) throw new Error("AI gaf foutcode " + r.status);
+  if (!r.ok) throw new Error(`AI-fout ${r.status}: ${(await r.text()).slice(0, 200)}`);
   const j = await r.json();
-  const txt = j?.candidates?.[0]?.content?.parts?.map(p => p.text).join("") || "";
-  return JSON.parse(txt.replace(/^```(json)?|```$/g, "").trim());
+  const txt = j?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "";
+  const m = txt.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("AI gaf geen JSON: " + txt.slice(0, 120));
+  return JSON.parse(m[0]);
+}
+// Probeert het tot 3 keer, met een tweede model als reserve bij drukte of een limiet.
+async function askAI(prompt) {
+  if (!GEMINI_API_KEY) throw new Error("AI-sleutel ontbreekt op de server");
+  const models = [GEMINI_MODEL, GEMINI_MODEL, process.env.GEMINI_FALLBACK || "gemini-3.5-flash"];
+  let last;
+  for (const [i, model] of models.entries()) {
+    try { return await callGemini(model, prompt); }
+    catch (e) { last = e; console.error(`AI poging ${i + 1} (${model}) mislukt:`, e.message); await new Promise(r => setTimeout(r, 800 * (i + 1))); }
+  }
+  throw last;
 }
 
 /* ---------- API ---------- */
